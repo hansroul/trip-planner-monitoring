@@ -7,7 +7,9 @@ export type AuditEvent =
   | 'credit_topup_create'
   | 'credit_topup_update'
   | 'credit_topup_delete'
-  | 'alert_sent';
+  | 'alert_sent'
+  | 'logs_group_status'
+  | 'logs_settings';
 
 export type AuditOutcome = 'success' | 'refused' | 'error';
 

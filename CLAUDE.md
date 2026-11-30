@@ -31,6 +31,13 @@ paramétré, Zod, Vitest. Interface en français uniquement.
 
 ## Autres invariants
 
+- **API de suivi de PoppyTrip** (page « Logs et erreurs ») : seule autre voie vers PoppyTrip que les
+  vues SQL, appelée **uniquement par ce serveur** (`src/server/services/poppytripApi.ts`) avec
+  `POPPYTRIP_API_TOKEN` ; le jeton n'est jamais envoyé au navigateur ni journalisé, l'URL complète
+  n'apparaît dans aucun message. Contrat : `docs/monitoring-api.md` de PoppyTrip (types :
+  `src/shared/logs.ts`). Seules écritures permises : statut d'un groupe d'erreurs et réglages du
+  journal. Jamais de 404 vers le front pour une erreur de l'API (une 404 signifie « session expirée »).
+
 - Visiteur sans session : 404 strictement identique partout, sauf `/healthz`, `/robots.txt`,
   `<préfixe>/auth/login` (GET et POST) et `<préfixe>/auth/login.css`.
 - Toute modification (POST/PUT/PATCH/DELETE) exige l'origine exacte ET le jeton CSRF.

@@ -2,6 +2,7 @@ import type { FastifyInstance } from 'fastify';
 import type { AppContext } from '../app.js';
 import { ReadRepository } from '../data/repository.js';
 import { registerInfraAndCredit } from './credit.js';
+import { registerLogsApi } from './logs.js';
 import { TtlCache } from '../services/cache.js';
 import { buildLive, buildOverview } from '../services/overview.js';
 import { parsePeriod, PeriodError } from '../services/period.js';
@@ -32,4 +33,6 @@ export async function registerApi(app: FastifyInstance, ctx: AppContext): Promis
   app.get('/live', async () => liveCache.get('live', () => buildLive(repo, ctx.now())));
 
   await registerInfraAndCredit(app, ctx, repo);
+  // Page « Logs et erreurs » : relais de l'API de suivi de PoppyTrip (côté serveur seulement).
+  await registerLogsApi(app, ctx);
 }

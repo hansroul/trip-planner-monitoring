@@ -3,10 +3,15 @@ import { MAX_PERIOD_DAYS, PRESET_PERIODS, type LiveResponse, type OverviewRespon
 import { addDays, daysBetween, isDay } from '../shared/calc.js';
 import { getJson, send, SessionExpiredError, setCsrfToken } from './api.js';
 import { CreditBlock, InfraBlock } from './ops.js';
+import { LogsPage } from './logs.js';
 import { fmtDay, setTimeZone } from './format.js';
 import { ClientsBlock, CostsBlock, FunnelBlock, LiveBlock, RevenueBlock, SubscriptionsBlock, UsageBlock, UsersBlock } from './sections.js';
 
 const LIVE_REFRESH_MS = 30_000;
+
+/** Pages du site (menu de l'en-tête), gardées dans le fragment de l'adresse (#logs). */
+type View = 'dashboard' | 'logs';
+const viewFromHash = (): View => (window.location.hash === '#logs' ? 'logs' : 'dashboard');
 
 type PeriodChoice = { kind: 'preset'; days: number } | { kind: 'custom'; from: string; to: string };
 
@@ -24,6 +29,25 @@ export function App() {
   const [error, setError] = useState<string | null>(null);
   const [live, setLive] = useState<LiveResponse | null>(null);
   const [liveError, setLiveError] = useState<string | null>(null);
+  const [view, setView] = useState<View>(viewFromHash);
+
+  useEffect(() => {
+    const onHash = () => setView(viewFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+  const go = (next: View) => {
+    window.location.hash = next === 'logs' ? 'logs' : '';
+    setView(next);
+  };
+  // Session expirée pendant la page « Logs et erreurs » : même écran que pour le tableau de bord.
+  const onSessionExpired = useCallback((err: unknown) => {
+    if (err instanceof SessionExpiredError) {
+      setExpired(true);
+      return true;
+    }
+    return false;
+  }, []);
 
   const onError = useCallback((err: unknown, set: (m: string) => void) => {
     if (err instanceof SessionExpiredError) setExpired(true);
@@ -41,7 +65,7 @@ export function App() {
   }, [onError]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || view !== 'dashboard') return;
     const ctrl = new AbortController();
     setLoading(true);
     setError(null);
@@ -54,12 +78,12 @@ export function App() {
         if (!ctrl.signal.aborted) setLoading(false);
       });
     return () => ctrl.abort();
-  }, [session, period, onError]);
+  }, [session, period, onError, view]);
 
   // Connectés en direct : toutes les 30 s, suspendu quand l'onglet n'est pas visible.
   const timer = useRef<number | null>(null);
   useEffect(() => {
-    if (!session) return;
+    if (!session || view !== 'dashboard') return;
     const load = () =>
       getJson<LiveResponse>('api/live', { background: true })
         .then((l) => {
@@ -83,7 +107,7 @@ export function App() {
       stop();
       document.removeEventListener('visibilitychange', onVisibility);
     };
-  }, [session, onError]);
+  }, [session, onError, view]);
 
   const logout = async () => {
     try {
@@ -112,6 +136,14 @@ export function App() {
       </a>
       <header className="top">
         <h1>Suivi PoppyTrip</h1>
+        <nav aria-label="Pages">
+          <button type="button" aria-pressed={view === 'dashboard'} onClick={() => go('dashboard')}>
+            Tableau de bord
+          </button>
+          <button type="button" aria-pressed={view === 'logs'} onClick={() => go('logs')}>
+            Logs et erreurs
+          </button>
+        </nav>
         <nav aria-label="Liens">
           {session?.mainAppUrl ? (
             <a href={session.mainAppUrl} rel="noreferrer noopener">
@@ -124,6 +156,10 @@ export function App() {
         </nav>
       </header>
       <main id="contenu">
+        {view === 'logs' ? (
+          session ? <LogsPage onSessionExpired={onSessionExpired} /> : <p aria-live="polite">Chargement…</p>
+        ) : (
+        <>
         <LiveBlock live={live} presence={overview?.presence ?? null} error={liveError} />
         <PeriodSelector value={period} onChange={setPeriod} today={overview?.period.today ?? null} />
         {overview ? (
@@ -161,6 +197,8 @@ export function App() {
             <CreditBlock onError={(e) => onError(e, setError)} />
           </>
         ) : null}
+        </>
+        )}
       </main>
     </>
   );

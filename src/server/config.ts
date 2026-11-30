@@ -117,6 +117,11 @@ const rawSchema = z.object({
   SMTP_PASSWORD: optionalString,
   SMTP_FROM: z.preprocess(emptyToUndefined, z.email().optional()),
   ALERT_EMAIL_TO: z.preprocess(emptyToUndefined, z.email().optional()),
+
+  // API de suivi de PoppyTrip (page « Logs et erreurs ») : origine de PoppyTrip et jeton partagé
+  // (MONITORING_API_TOKEN côté PoppyTrip). Les deux ou aucun ; jamais envoyés au navigateur.
+  POPPYTRIP_API_URL: z.preprocess(emptyToUndefined, z.url().optional()),
+  POPPYTRIP_API_TOKEN: optionalString,
 });
 
 export type AppConfig = ReturnType<typeof loadConfig>;
@@ -233,6 +238,21 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
     }
   }
 
+  if (Boolean(e.POPPYTRIP_API_URL) !== Boolean(e.POPPYTRIP_API_TOKEN)) {
+    problems.push('POPPYTRIP_API_URL et POPPYTRIP_API_TOKEN vont ensemble');
+  }
+  let poppytripBase: string | null = null;
+  if (e.POPPYTRIP_API_URL) {
+    const u = new URL(e.POPPYTRIP_API_URL);
+    if (u.pathname !== '/' || u.search || u.hash) problems.push('POPPYTRIP_API_URL : origine seule attendue (sans chemin, ni ? ni #)');
+    if (production && u.protocol !== 'https:') problems.push('POPPYTRIP_API_URL : HTTPS obligatoire en production');
+    poppytripBase = u.origin;
+  }
+  if (e.POPPYTRIP_API_TOKEN) {
+    const weak = isWeakSecret(e.POPPYTRIP_API_TOKEN, 32);
+    if (weak) problems.push(`POPPYTRIP_API_TOKEN : ${weak}`);
+  }
+
   // Certificat auto-signé (Postgres de Railway joint par son proxy public) : autorité épinglée,
   // et nom inscrit dans le certificat s'il diffère de l'hôte joint. Jamais de vérification désactivée.
   const sslCa = e.DB_SSL_CA?.replace(/\\n/g, '\n');
@@ -289,6 +309,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env) {
       apiVersion: e.ANTHROPIC_API_VERSION,
       apiBaseUrl: e.ANTHROPIC_API_BASE_URL ? e.ANTHROPIC_API_BASE_URL.replace(/\/$/, '') : null,
     },
+    poppytrip: poppytripBase && e.POPPYTRIP_API_TOKEN ? { baseUrl: poppytripBase, token: e.POPPYTRIP_API_TOKEN } : null,
     alerts: {
       enabled: e.ALERTS_ENABLED,
       smtp: e.SMTP_HOST

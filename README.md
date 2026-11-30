@@ -9,6 +9,9 @@ Site de suivi (monitoring) **privé** de PoppyTrip, séparé de l’application 
 - PostgreSQL avec `pg` et du SQL paramétré (pas d’ORM) ; validation Zod ; tests Vitest.
 - Aucune ressource externe : pas de CDN, polices système, aucun traceur ni mesure d’audience.
 - Règles de sécurité permanentes : voir [CLAUDE.md](CLAUDE.md).
+- Page **Logs et erreurs** (section 11) : journal d’erreurs et événements de PoppyTrip, lus par ce
+  serveur depuis l’**API de suivi** de PoppyTrip (`/internal/monitoring`, jeton partagé), jamais
+  depuis le navigateur.
 
 ## Sommaire
 
@@ -22,6 +25,7 @@ Site de suivi (monitoring) **privé** de PoppyTrip, séparé de l’application 
 8. [Sécurité du dépôt GitHub](#8-sécurité-du-dépôt-github)
 9. [Option : Cloudflare Access](#9-option--cloudflare-access)
 10. [Notes et limites](#10-notes-et-limites)
+11. [Page « Logs et erreurs »](#11-page--logs-et-erreurs-)
 
 ## 1. Fonctionnement et sécurité
 
@@ -157,6 +161,8 @@ obligatoire manque ou est faible. `.env.example` ne contient que des valeurs fic
 | `ALERTS_ENABLED` | `false` | Active les alertes e-mail. |
 | `ALERT_EMAIL_TO` | — | Destinataire des alertes (obligatoire si alertes). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | `587`, `false` | Envoi SMTP (TLS exigé). |
+| `POPPYTRIP_API_URL` | — | Origine de PoppyTrip (`https://…`, sans chemin) pour la page « Logs et erreurs ». Avec `POPPYTRIP_API_TOKEN`, ou aucune des deux. |
+| `POPPYTRIP_API_TOKEN` | — | Jeton de l’API de suivi : la **même valeur** que `MONITORING_API_TOKEN` sur le service PoppyTrip (32 caractères au moins, `openssl rand -hex 32`). Jamais envoyé au navigateur ni journalisé. |
 
 ## 6. Déploiement sur Railway
 
@@ -229,3 +235,43 @@ contrôle de santé de Railway. Compter alors le mandataire Cloudflare dans `TRU
   peut apparaître comme un ordinateur.
 - **Alertes e-mail** : l’envoi SMTP sortant peut être bloqué selon l’offre Railway (à vérifier) ;
   utiliser alors un fournisseur SMTP sur le port 587 avec TLS, ou laisser `ALERTS_ENABLED=false`.
+
+## 11. Page « Logs et erreurs »
+
+Menu **Logs et erreurs** dans l’en-tête (adresse `…/#logs`). Quatre onglets, actualisés toutes les
+30 s (suspendu quand l’onglet du navigateur est caché) et par le bouton **Actualiser** :
+
+- **Résumé** : erreurs et avertissements des 24 dernières heures, groupes d’erreurs ouverts, niveau
+  actuel du journal, taille des tables du journal ; erreurs par heure sur 7 jours ; fournisseurs
+  externes sur 24 h (appels, % d’échec en rouge dès 20 %, latence moyenne) et quota du jour
+  d’OpenRouteService.
+- **Erreurs** : groupes filtrables (statut, source, fournisseur, texte, période), « Charger plus » ;
+  détail en panneau latéral (50 dernières occurrences, pile tronquée repliable avec « Copier ») ;
+  **Marquer résolu**, **Ignorer** (avec confirmation), **Rouvrir**.
+- **Journal** : événements `warn` / `info` / `debug` (niveau minimum, catégorie, fournisseur,
+  identifiant de requête, période) ; un message explique quand le niveau actuel n’en produit pas.
+- **Réglages** : niveau du journal en base (`off`, `error`, `warn`, `info`, `debug`) avec ce que
+  chacun enregistre, durée et échantillonnage du mode debug (compte à rebours jusqu’au retour à
+  `info`), rétention par niveau, plafond d’événements par jour ; confirmation avant `info`,
+  `debug` ou `off` ; 20 derniers changements.
+
+Fonctionnement :
+
+- Le front n’appelle que les routes internes de ce site (`<préfixe>/api/logs/…`), protégées par la
+  session et, pour les modifications, par l’origine et le jeton CSRF. Ce serveur appelle l’API de
+  PoppyTrip (`src/server/services/poppytripApi.ts`) avec le jeton : délai de 8 s, une seule nouvelle
+  tentative sur erreur réseau (jamais sur une réponse 4xx ou 5xx), réponses vérifiées par Zod,
+  erreurs traduites en messages simples (« API PoppyTrip injoignable », « Jeton refusé… », « Trop
+  de requêtes… ») sans le jeton ni l’URL. Données gardées 15 s au plus en mémoire.
+- Réglages validés deux fois (formulaire et serveur de ce site, bornes du contrat), puis par
+  PoppyTrip. Changements de statut et de réglages inscrits dans le journal d’audit.
+- **Contrat** : `docs/monitoring-api.md` du dépôt PoppyTrip (types repris dans `src/shared/logs.ts`).
+  Cette page est la seule lecture de PoppyTrip qui ne passe pas par les vues SQL : le journal
+  d’erreurs demande aussi des écritures (statut d’un groupe, réglages), que le rôle
+  `monitoring_reader` ne peut pas faire.
+- Aucune donnée personnelle : l’API n’en renvoie pas, et tout texte ressemblant à un e-mail ou à un
+  jeton est masqué à l’affichage ; tout texte est échappé.
+
+Mise en service : définir `MONITORING_API_TOKEN` sur PoppyTrip, puis `POPPYTRIP_API_URL` et
+`POPPYTRIP_API_TOKEN` (même valeur) ici. Sans elles, la page affiche « API PoppyTrip non
+configurée ».
